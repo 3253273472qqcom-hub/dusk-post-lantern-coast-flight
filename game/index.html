@@ -30,19 +30,31 @@ function tone(fr,dur,type,vol,slide){if(!AC||muted)return;const o=AC.createOscil
 const chime=()=>{tone(880,.5,'sine',.14);setTimeout(()=>tone(1318,.7,'sine',.12),90)};
 const thud=()=>tone(90,.35,'triangle',.25,45);
 /* ---------- state ---------- */
+/* Campaign: 3 sorties (keys 1/2/3 on title) — Dusk Run, Squall Post, Night Lanterns.
+   Systems: crosswind drift + wind gauge, per-part damage (engine/wing/tail),
+   8 feats, flight-recorder debrief with S/A/B/C grade, lighthouse + harbour. */
+const SORTIES=[{name:'1 · DUSK RUN',rings:8,storm:4,fuel:100,wind:.10},
+ {name:'2 · SQUALL POST',rings:10,storm:7,fuel:88,wind:.24},
+ {name:'3 · NIGHT LANTERNS',rings:12,storm:9,fuel:80,wind:.34}];
 const S={mode:'title',t:0,px:0,py:0,bank:0,pitch:0,spd:118,alt:1240,hdg:42,throttle:.62,
- fuel:100,hull:100,ring:0,rings:[],clouds:[],score:0,msg:'',msgT:0,shake:0,land:0,auto:qs.get('auto')==='1'};
+ fuel:100,hull:100,ring:0,rings:[],clouds:[],score:0,msg:'',msgT:0,shake:0,land:0,auto:qs.get('auto')==='1',
+ sortie:0,wind:0,parts:{engine:100,wing:100,tail:100},feats:{},maxAlt:0,flightT:0,perfect:0};
 function reset(){seed=qs.get('seed')?+qs.get('seed'):7;
  S.px=0;S.py=0;S.bank=0;S.pitch=0;S.spd=118;S.alt=1240;S.hdg=42;S.throttle=.62;
- S.fuel=100;S.hull=100;S.ring=0;S.score=0;S.land=0;S.shake=0;
- S.rings=[];for(let i=0;i<8;i++)S.rings.push({x:(rnd()*2-1)*.55,y:(rnd()*2-1)*.34,z:720+i*650,done:false});
- S.clouds=[];for(let i=0;i<14;i++)S.clouds.push({x:(rnd()*2-1)*1.4,y:(rnd()*2-1)*.7,z:500+i*420+rnd()*200,r:.30+rnd()*.22,storm:i%4===2});
- S.msg='Thread the lantern rings — 8 to the island strip';S.msgT=4;}
+ const so=SORTIES[S.sortie];
+ S.fuel=so.fuel;S.hull=100;S.ring=0;S.score=0;S.land=0;S.shake=0;S.maxAlt=1240;S.flightT=0;S.perfect=0;
+ S.parts={engine:100,wing:100,tail:100};
+ S.rings=[];for(let i=0;i<so.rings;i++)S.rings.push({x:(rnd()*2-1)*.55,y:(rnd()*2-1)*.34,z:720+i*650,done:false});
+ S.clouds=[];for(let i=0;i<16;i++)S.clouds.push({x:(rnd()*2-1)*1.4,y:(rnd()*2-1)*.7,z:500+i*420+rnd()*200,r:.30+rnd()*.22,storm:i<so.storm});
+ S.msg=so.name+' — thread '+so.rings+' rings to the island strip';S.msgT=4;}
+function feat(id,label){if(S.feats[id])return;S.feats[id]=1;S.score+=150;
+ S.msg='★ FEAT: '+label+' +150';S.msgT=3;tone(1046,.4,'sine',.12);}
 reset();
 const keys={};let mouse=null;
 addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=1;audio();
  if(e.key===' '||e.key==='Enter'){if(S.mode==='title'||S.mode==='win'||S.mode==='loss')start();}
  if(e.key.toLowerCase()==='m')muted=!muted;
+ if(['1','2','3'].includes(e.key)&&S.mode==='title'){S.sortie=+e.key-1;reset();}
  if(e.key.toLowerCase()==='r'&&S.mode!=='title')start();
  if(e.key.toLowerCase()==='p'&&S.mode==='fly')S.mode='pause';else if(e.key.toLowerCase()==='p'&&S.mode==='pause')S.mode='fly';
  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();});
@@ -65,7 +77,11 @@ function update(dt){S.t+=dt;if(S.msgT>0)S.msgT-=dt;if(S.shake>0)S.shake-=dt*2;
    if(keys['s'])S.throttle=clamp(S.throttle-dt*.5,0,1);}
  S.bank=lerp(S.bank,clamp(tx,-1,1)*.85,dt*4);
  S.pitch=lerp(S.pitch,clamp(ty,-1,1)*.6,dt*4);
- S.px=clamp(S.px+S.bank*dt*.85,-1.05,1.05);
+ S.wind=Math.sin(S.t*.35)*SORTIES[S.sortie].wind;
+ S.flightT+=dt;S.maxAlt=Math.max(S.maxAlt,S.alt);
+ if(S.alt>2600)feat('high','High post 2600ft');
+ if(S.spd>170)feat('fast','Tailwind dash 170kt');
+ S.px=clamp(S.px+(S.bank*.85+S.wind*(S.parts.tail<60?1.6:1))*dt,-1.05,1.05);
  S.py=clamp(S.py+S.pitch*dt*.8,-.72,.78);
  const stall=S.spd<62;
  S.spd=lerp(S.spd,38+S.throttle*150-(S.pitch<0?18:0)+(S.pitch>0?14:0),dt*.7);
@@ -77,12 +93,15 @@ function update(dt){S.t+=dt;if(S.msgT>0)S.msgT-=dt;if(S.shake>0)S.shake-=dt*2;
  for(const r of S.rings){if(r.done)continue;r.z-=v;
    if(r.z<40&&r.z>-60){const d=Math.hypot(r.x-S.px,(r.y-S.py)*1.25);
      if(d<.30){r.done=true;S.ring++;S.score+=250;chime();
-       S.msg=S.ring>=8?'All rings lit — line up on the island runway!':'Ring '+S.ring+' of 8 — lantern lit +250';S.msgT=2.6;
-       if(S.ring>=8)S.land=1;}
+       if(d<.12){S.perfect++;S.score+=100;feat('dead','Dead-centre ring');}
+       if(S.ring===1)feat('first','First lantern');
+       S.msg=S.ring>=S.rings.length?'All rings lit — line up on the island runway!':'Ring '+S.ring+' of '+S.rings.length+' — lantern lit +250';S.msgT=2.6;
+       if(S.ring>=S.rings.length){S.land=1;feat('all','Full lantern chain');}}
      else if(r.z<0){r.z=1400;S.msg='Missed — the ring drifts back around';S.msgT=2;}}}
  for(const c of S.clouds){c.z-=v;if(c.z<-80){c.z=6200;c.x=(rnd()*2-1)*1.4;c.y=(rnd()*2-1)*.7;}
    if(c.storm&&c.z<60&&c.z>-40&&Math.hypot(c.x-S.px,c.y-S.py)<c.r&&!c.hit){c.hit=1;S.hull-=14;S.shake=1;thud();
-     S.msg='Storm cell! Hull '+Math.max(0,Math.round(S.hull))+'%';S.msgT=2.2;setTimeout(()=>c.hit=0,3000);}}
+     const part=['engine','wing','tail'][(Math.random()*3)|0];S.parts[part]=Math.max(0,S.parts[part]-22);
+     S.msg='Storm cell! '+part.toUpperCase()+' damaged — hull '+Math.max(0,Math.round(S.hull))+'%';S.msgT=2.2;setTimeout(()=>c.hit=0,3000);}}
  if(S.land){ /* runway approach: centre, descend, gentle speed */
    if(Math.abs(S.px)<.22&&S.py>.42&&S.spd<128){S.mode='win';S.score+=Math.round(S.fuel*4+S.hull*3);
      tone(659,.5,'triangle',.14);setTimeout(()=>tone(880,.8,'triangle',.14),160);}
@@ -129,6 +148,17 @@ function ground(){const hz=H*.62,off=(S.t*S.spd*.9)%90;
  /* town lights */
  for(let i=0;i<70;i++){const px=W*.55+((i*131)%420),py=hz+18+((i*71)%150);
    x.fillStyle=i%5?'rgba(255,205,120,.9)':'rgba(255,255,255,.95)';x.fillRect(px,py,3,3);}
+ /* lighthouse with sweeping beam + harbour boats */
+ const lx=W*.30,ly=hz+64;
+ x.fillStyle='rgba(255,230,160,.16)';x.beginPath();x.moveTo(lx,ly-58);
+ x.lineTo(lx+Math.cos(S.t*.6)*520,ly-58+Math.sin(S.t*.6)*90-40);
+ x.lineTo(lx+Math.cos(S.t*.6)*520,ly-58+Math.sin(S.t*.6)*90+40);x.closePath();x.fill();
+ for(let i=0;i<5;i++){x.fillStyle=i%2?'#e8e2d2':'#c8554f';x.fillRect(lx-11+i*1.5,ly-56+i*12,22-i*3,12);}
+ x.fillStyle='#ffd76a';x.beginPath();x.arc(lx,ly-62,8,0,TAU);x.fill();
+ txt('LANTERN POINT',lx,ly+16,12,'#ffe9b0','center','700');
+ for(let i=0;i<6;i++){const bx=W*.08+i*64+Math.sin(S.t+i)*4,by=hz+92+(i%3)*34;
+   x.fillStyle='#22304f';x.beginPath();x.moveTo(bx-20,by);x.lineTo(bx+20,by);x.lineTo(bx+12,by+10);x.lineTo(bx-12,by+10);x.closePath();x.fill();
+   x.fillStyle='#ffcf6e';x.beginPath();x.arc(bx,by-8,3.5,0,TAU);x.fill();}
  /* coast foam */
  x.strokeStyle='rgba(255,255,255,.5)';x.lineWidth=3;x.beginPath();
  for(let py=hz;py<=H;py+=22){const px=W*.33+Math.sin(py*.02)*22-(py-hz)*.1;
@@ -213,9 +243,10 @@ function hud(){
  x.strokeStyle='rgba(242,193,78,.65)';x.lineWidth=2;rr(18,16,1244,64,14);x.stroke();
  txt('DUSK POST',40,48,27,'#ffe9b0','left','700');
  txt('Lantern Coast mail run',205,50,16,'#c9d4f5');
- txt('RINGS '+S.ring+' / 8',560,48,24,'#fff6dd','center','700');
- for(let i=0;i<8;i++){x.lineWidth=3;x.strokeStyle=i<S.ring?'#ffcf6e':'rgba(255,255,255,.35)';
-   x.beginPath();x.arc(660+i*30,48,10,0,TAU);x.stroke();}
+ txt(SORTIES[S.sortie].name+' · RINGS '+S.ring+'/'+S.rings.length,560,48,22,'#fff6dd','center','700');
+ for(let i=0;i<S.rings.length;i++){x.lineWidth=3;x.strokeStyle=i<S.ring?'#ffcf6e':'rgba(255,255,255,.35)';
+   x.beginPath();x.arc(810+i*24,48,9,0,TAU);x.stroke();}
+ txt('WIND '+(S.wind>=0?'→':'←')+' '+Math.abs(Math.round(S.wind*60))+'kt · ENG '+S.parts.engine+' WING '+S.parts.wing+' TAIL '+S.parts.tail,W/2,102,16,'#bfe6f2','center','700');
  txt('SCORE '+S.score,1240,48,24,'#ffe9b0','right','700');
  /* instruments */
  gauge(108,600,74,'ALT',String(Math.round(S.alt)),'FEET',S.alt/3200,'#7fd4f2');
@@ -246,17 +277,19 @@ function draw(){x.save();
  const rs=S.rings.filter(r=>!r.done).sort((a,b)=>b.z-a.z);
  for(const r of rs)ringDraw(r,S.rings[S.ring]===r);
  plane();x.restore();hud();
- if(S.mode==='title')panel('DUSK POST',['Lantern Coast mail run — 8 rings, one island strip.',
-   'A/D or ←/→ bank · ↑/↓ pitch · W/S throttle · mouse steers',
-   'Thread every golden ring, dodge the storm cells,',
-   'watch fuel and hull, then land centred and gentle.'],
-   'Press SPACE or click to take off · M mute');
+ const grade=S.score>3400?'S':S.score>2600?'A':S.score>1800?'B':'C';
+ const debrief='FDR: '+Math.round(S.flightT)+'s · max '+Math.round(S.maxAlt)+'ft · perfect '+S.perfect+' · feats '+Object.keys(S.feats).length+'/8 · grade '+grade;
+ if(S.mode==='title')panel('DUSK POST',['3 sorties · crosswind · part damage · 8 feats · FDR grade',
+   'Press 1 Dusk Run (8 rings) · 2 Squall Post (10) · 3 Night Lanterns (12)',
+   'A/D bank · ↑/↓ pitch · W/S throttle · mouse steers',
+   'Thread rings, dodge storms, land centred and gentle.'],
+   'SPACE/click take off · selected: '+SORTIES[S.sortie].name+' · M mute');
  if(S.mode==='pause')panel('PAUSED',['The mail waits for no one — well, briefly.'],'P to resume');
- if(S.mode==='win')panel('DELIVERED! ✉',['All 8 lanterns lit and a gentle island landing.',
-   'Score '+S.score+' · fuel '+Math.round(S.fuel)+'% · hull '+Math.round(S.hull)+'%'],
+ if(S.mode==='win')panel('DELIVERED! ✉',['All lanterns lit and a gentle island landing.',
+   'Score '+S.score+' · fuel '+Math.round(S.fuel)+'% · hull '+Math.round(S.hull)+'%',debrief],
    'Press SPACE to fly again');
  if(S.mode==='loss')panel('DOWN IN THE DUSK',['The post will have to swim the last mile.',
-   'Rings lit: '+S.ring+' / 8 · score '+S.score],'Press SPACE to try again');}
+   'Rings lit: '+S.ring+' / '+S.rings.length+' · score '+S.score,debrief],'Press SPACE to try again');}
 let last=performance.now();
 function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(frame);}
 if(qs.get('auto')==='1'){start();}
