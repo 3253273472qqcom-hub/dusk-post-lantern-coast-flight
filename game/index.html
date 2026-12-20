@@ -33,17 +33,32 @@ const thud=()=>tone(90,.35,'triangle',.25,45);
 /* Campaign: 3 sorties (keys 1/2/3 on title) — Dusk Run, Squall Post, Night Lanterns.
    Systems: crosswind drift + wind gauge, per-part damage (engine/wing/tail),
    8 feats, flight-recorder debrief with S/A/B/C grade, lighthouse + harbour. */
-const SORTIES=[{name:'1 · DUSK RUN',rings:8,storm:4,fuel:100,wind:.10},
- {name:'2 · SQUALL POST',rings:10,storm:7,fuel:88,wind:.24},
- {name:'3 · NIGHT LANTERNS',rings:12,storm:9,fuel:80,wind:.34}];
+const SORTIES=[{name:'1 · DUSK RUN',rings:8,storm:4,fuel:100,wind:.10,wx:'clear dusk'},
+ {name:'2 · SQUALL POST',rings:10,storm:7,fuel:88,wind:.24,wx:'squalls'},
+ {name:'3 · NIGHT LANTERNS',rings:12,storm:9,fuel:80,wind:.34,wx:'night'},
+ {name:'4 · EMBER COAST',rings:12,storm:8,fuel:78,wind:.40,wx:'ember haze'},
+ {name:'5 · GALE HARBOUR',rings:14,storm:11,fuel:74,wind:.52,wx:'gale'},
+ {name:'6 · LAST POST',rings:16,storm:13,fuel:70,wind:.62,wx:'storm night'}];
+/* Astra-guided depth: 6 sorties, 6 refits (title keys Q/W/E/A/S/D buy with career stamps),
+   career logbook in localStorage, combo chain, particles, floating score text. */
+const REFITS=[{id:'tank',name:'Long tank +18 fuel',cost:1},{id:'spar',name:'Reinforced spar -40% hull dmg',cost:2},
+ {id:'rudder',name:'Storm rudder -45% wind drift',cost:2},{id:'lamp',name:'Bright lamps +50/ring',cost:2},
+ {id:'prop',name:'Fine prop +12kt cruise',cost:3},{id:'kit',name:'Repair kit parts +30 start',cost:1}];
+let career={stamps:0,flights:0,best:0,refits:{}};
+try{career={...career,...JSON.parse(localStorage.getItem('duskpost')||'{}')}}catch(e){}
+const saveCareer=()=>{try{localStorage.setItem('duskpost',JSON.stringify(career))}catch(e){}};
+const has=id=>!!career.refits[id];
+const partsFx=[],floaters=[];let combo=0,comboT=0;
+function burst(px,py,n,col){for(let i=0;i<n;i++)partsFx.push({x:px,y:py,vx:(Math.random()-.5)*260,vy:(Math.random()-.5)*260-40,life:.9,col});}
+function floater(s,px,py,col){floaters.push({s,x:px,y:py,life:1.4,col:col||'#ffe9b0'});}
 const S={mode:'title',t:0,px:0,py:0,bank:0,pitch:0,spd:118,alt:1240,hdg:42,throttle:.62,
  fuel:100,hull:100,ring:0,rings:[],clouds:[],score:0,msg:'',msgT:0,shake:0,land:0,auto:qs.get('auto')==='1',
  sortie:0,wind:0,parts:{engine:100,wing:100,tail:100},feats:{},maxAlt:0,flightT:0,perfect:0};
 function reset(){seed=qs.get('seed')?+qs.get('seed'):7;
  S.px=0;S.py=0;S.bank=0;S.pitch=0;S.spd=118;S.alt=1240;S.hdg=42;S.throttle=.62;
  const so=SORTIES[S.sortie];
- S.fuel=so.fuel;S.hull=100;S.ring=0;S.score=0;S.land=0;S.shake=0;S.maxAlt=1240;S.flightT=0;S.perfect=0;
- S.parts={engine:100,wing:100,tail:100};
+ S.fuel=so.fuel+(has('tank')?18:0);S.hull=100;S.ring=0;S.score=0;S.land=0;S.shake=0;S.maxAlt=1240;S.flightT=0;S.perfect=0;combo=0;comboT=0;partsFx.length=0;floaters.length=0;
+ S.parts={engine:100,wing:100,tail:100};if(has('kit'))for(const k in S.parts)S.parts[k]=130;
  S.rings=[];for(let i=0;i<so.rings;i++)S.rings.push({x:(rnd()*2-1)*.55,y:(rnd()*2-1)*.34,z:720+i*650,done:false});
  S.clouds=[];for(let i=0;i<16;i++)S.clouds.push({x:(rnd()*2-1)*1.4,y:(rnd()*2-1)*.7,z:500+i*420+rnd()*200,r:.30+rnd()*.22,storm:i<so.storm});
  S.msg=so.name+' — thread '+so.rings+' rings to the island strip';S.msgT=4;}
@@ -54,7 +69,9 @@ const keys={};let mouse=null;
 addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=1;audio();
  if(e.key===' '||e.key==='Enter'){if(S.mode==='title'||S.mode==='win'||S.mode==='loss')start();}
  if(e.key.toLowerCase()==='m')muted=!muted;
- if(['1','2','3'].includes(e.key)&&S.mode==='title'){S.sortie=+e.key-1;reset();}
+ if(['1','2','3','4','5','6'].includes(e.key)&&S.mode==='title'){S.sortie=+e.key-1;reset();}
+ if(S.mode==='title'&&'qweasd'.includes(e.key.toLowerCase())){const r=REFITS['qweasd'.indexOf(e.key.toLowerCase())];
+   if(r&&!has(r.id)&&career.stamps>=r.cost){career.stamps-=r.cost;career.refits[r.id]=1;saveCareer();reset();}}
  if(e.key.toLowerCase()==='r'&&S.mode!=='title')start();
  if(e.key.toLowerCase()==='p'&&S.mode==='fly')S.mode='pause';else if(e.key.toLowerCase()==='p'&&S.mode==='pause')S.mode='fly';
  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();});
@@ -81,7 +98,10 @@ function update(dt){S.t+=dt;if(S.msgT>0)S.msgT-=dt;if(S.shake>0)S.shake-=dt*2;
  S.flightT+=dt;S.maxAlt=Math.max(S.maxAlt,S.alt);
  if(S.alt>2600)feat('high','High post 2600ft');
  if(S.spd>170)feat('fast','Tailwind dash 170kt');
- S.px=clamp(S.px+(S.bank*.85+S.wind*(S.parts.tail<60?1.6:1))*dt,-1.05,1.05);
+ if(comboT>0){comboT-=dt;if(comboT<=0)combo=0;}
+ for(let i=partsFx.length-1;i>=0;i--){const p=partsFx[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=160*dt;p.life-=dt;if(p.life<=0)partsFx.splice(i,1);}
+ for(let i=floaters.length-1;i>=0;i--){const f=floaters[i];f.y-=34*dt;f.life-=dt;if(f.life<=0)floaters.splice(i,1);}
+ S.px=clamp(S.px+(S.bank*.85+S.wind*(has('rudder')?.55:1)*(S.parts.tail<60?1.6:1))*dt,-1.05,1.05);
  S.py=clamp(S.py+S.pitch*dt*.8,-.72,.78);
  const stall=S.spd<62;
  S.spd=lerp(S.spd,38+S.throttle*150-(S.pitch<0?18:0)+(S.pitch>0?14:0),dt*.7);
@@ -92,18 +112,20 @@ function update(dt){S.t+=dt;if(S.msgT>0)S.msgT-=dt;if(S.shake>0)S.shake-=dt*2;
  const v=S.spd*dt*2.6;
  for(const r of S.rings){if(r.done)continue;r.z-=v;
    if(r.z<40&&r.z>-60){const d=Math.hypot(r.x-S.px,(r.y-S.py)*1.25);
-     if(d<.30){r.done=true;S.ring++;S.score+=250;chime();
+     if(d<.30){r.done=true;S.ring++;combo++;comboT=6;const gain=250+(has('lamp')?50:0)+Math.min(200,(combo-1)*25);S.score+=gain;chime();
+       burst(W/2+(r.x-S.px)*300,H*.52+(r.y-S.py)*220,26,'#ffcf6e');floater('+'+gain+(combo>1?'  CHAIN x'+combo:''),W/2,H*.40);
        if(d<.12){S.perfect++;S.score+=100;feat('dead','Dead-centre ring');}
        if(S.ring===1)feat('first','First lantern');
        S.msg=S.ring>=S.rings.length?'All rings lit — line up on the island runway!':'Ring '+S.ring+' of '+S.rings.length+' — lantern lit +250';S.msgT=2.6;
        if(S.ring>=S.rings.length){S.land=1;feat('all','Full lantern chain');}}
      else if(r.z<0){r.z=1400;S.msg='Missed — the ring drifts back around';S.msgT=2;}}}
  for(const c of S.clouds){c.z-=v;if(c.z<-80){c.z=6200;c.x=(rnd()*2-1)*1.4;c.y=(rnd()*2-1)*.7;}
-   if(c.storm&&c.z<60&&c.z>-40&&Math.hypot(c.x-S.px,c.y-S.py)<c.r&&!c.hit){c.hit=1;S.hull-=14;S.shake=1;thud();
+   if(c.storm&&c.z<60&&c.z>-40&&Math.hypot(c.x-S.px,c.y-S.py)<c.r&&!c.hit){c.hit=1;S.hull-=has('spar')?8:14;combo=0;S.shake=1;thud();burst(W/2,H*.62,18,'#b9c4e8');
      const part=['engine','wing','tail'][(Math.random()*3)|0];S.parts[part]=Math.max(0,S.parts[part]-22);
      S.msg='Storm cell! '+part.toUpperCase()+' damaged — hull '+Math.max(0,Math.round(S.hull))+'%';S.msgT=2.2;setTimeout(()=>c.hit=0,3000);}}
  if(S.land){ /* runway approach: centre, descend, gentle speed */
    if(Math.abs(S.px)<.22&&S.py>.42&&S.spd<128){S.mode='win';S.score+=Math.round(S.fuel*4+S.hull*3);
+     career.flights++;career.best=Math.max(career.best,S.score);career.stamps+=1+(S.sortie>=3?1:0);saveCareer();burst(W/2,H*.55,60,'#8affa0');
      tone(659,.5,'triangle',.14);setTimeout(()=>tone(880,.8,'triangle',.14),160);}
    else if(S.py>.72&&Math.abs(S.px)>=.22){S.hull-=dt*22;S.shake=Math.max(S.shake,.4);
      S.msg='Off the strip — climb and re-centre!';S.msgT=.4;}}
@@ -276,13 +298,27 @@ function draw(){x.save();
  const sorted=[...S.clouds].sort((a,b)=>b.z-a.z);for(const c of sorted)cloudDraw(c);
  const rs=S.rings.filter(r=>!r.done).sort((a,b)=>b.z-a.z);
  for(const r of rs)ringDraw(r,S.rings[S.ring]===r);
- plane();x.restore();hud();
+ plane();
+ for(const p of partsFx){x.globalAlpha=Math.max(0,p.life);x.fillStyle=p.col;x.beginPath();x.arc(p.x,p.y,3.2,0,TAU);x.fill();}
+ x.globalAlpha=1;
+ for(const f of floaters){x.globalAlpha=Math.min(1,f.life);txt(f.s,f.x,f.y,26,f.col,'center','700');}
+ x.globalAlpha=1;x.restore();
+ /* sea sun-glitter + vignette + cockpit frame (screenshot depth) */
+ x.fillStyle='rgba(255,190,110,.5)';
+ for(let i=0;i<46;i++){const gx=W*.60+Math.sin(i*7.3+S.t*2)*90,gy=H*.64+((i*53)%210);x.fillRect(gx,gy,14+((i*29)%26),2.4);}
+ const vg=x.createRadialGradient(W/2,H/2,H*.42,W/2,H/2,H*.95);
+ vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(4,6,20,.55)');x.fillStyle=vg;x.fillRect(0,0,W,H);
+ x.strokeStyle='rgba(20,16,34,.9)';x.lineWidth=26;x.beginPath();x.moveTo(0,H);x.quadraticCurveTo(W*.16,H*.72,W*.30,H);x.stroke();
+ x.beginPath();x.moveTo(W,H);x.quadraticCurveTo(W*.84,H*.72,W*.70,H);x.stroke();
+ hud();
+ if(combo>1&&S.mode==='fly')txt('CHAIN x'+combo+'  '+comboT.toFixed(0)+'s',W/2,196,22,'#ffcf6e','center','700');
  const grade=S.score>3400?'S':S.score>2600?'A':S.score>1800?'B':'C';
  const debrief='FDR: '+Math.round(S.flightT)+'s · max '+Math.round(S.maxAlt)+'ft · perfect '+S.perfect+' · feats '+Object.keys(S.feats).length+'/8 · grade '+grade;
- if(S.mode==='title')panel('DUSK POST',['3 sorties · crosswind · part damage · 8 feats · FDR grade',
-   'Press 1 Dusk Run (8 rings) · 2 Squall Post (10) · 3 Night Lanterns (12)',
-   'A/D bank · ↑/↓ pitch · W/S throttle · mouse steers',
-   'Thread rings, dodge storms, land centred and gentle.'],
+ if(S.mode==='title')panel('DUSK POST',['6 sorties · 6 refits · crosswind · part damage · 8 feats · FDR grade',
+   'Sorties 1-6: Dusk 8 · Squall 10 · Night 12 · Ember 12 · Gale 14 · Last Post 16',
+   'Refits Q/W/E/A/S/D · stamps '+career.stamps+'★: '+REFITS.map(r=>(has(r.id)?'✓':'')+r.name.split(' ')[0]+r.cost+'★').join(' '),
+   'Logbook: '+career.flights+' flights · best '+career.best+' · weather: '+SORTIES[S.sortie].wx,
+   'A/D bank · ↑/↓ pitch · W/S throttle · mouse steers · chain rings for bonus'],
    'SPACE/click take off · selected: '+SORTIES[S.sortie].name+' · M mute');
  if(S.mode==='pause')panel('PAUSED',['The mail waits for no one — well, briefly.'],'P to resume');
  if(S.mode==='win')panel('DELIVERED! ✉',['All lanterns lit and a gentle island landing.',
